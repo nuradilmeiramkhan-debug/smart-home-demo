@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Умная Метеостанция (ДЕМО)</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/raphael/2.3.0/raphael.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/justgage/1.6.1/justgage.min.js"></script>
+    
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; text-align: center; background: #eef2f3; padding: 20px; color: #333; margin: 0; }
+        .dashboard { display: flex; flex-wrap: wrap; justify-content: center; gap: 20px; max-width: 1200px; margin: 0 auto; }
+        .column { display: flex; flex-direction: column; gap: 20px; flex: 1; min-width: 350px; }
+        .card { background: white; padding: 20px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); position: relative; }
+        .demo-badge { position: absolute; top: -10px; right: -10px; background: #e74c3c; color: white; padding: 5px 10px; border-radius: 20px; font-size: 12px; font-weight: bold; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
+        .label { color: #7f8c8d; font-size: 16px; text-transform: uppercase; letter-spacing: 1px; font-weight: bold; margin-bottom: 10px; }
+        .recommendation { background: #ffeaa7; padding: 15px; border-radius: 10px; font-weight: bold; color: #d35400; text-align: left; }
+        .avg-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        .avg-table th, .avg-table td { border: 1px solid #ddd; padding: 12px; font-size: 18px; text-align: center; }
+        .avg-table th { background-color: #f8f9fa; color: #7f8c8d; font-weight: normal; text-transform: uppercase; font-size: 14px; }
+        .avg-table td { font-weight: bold; color: #27ae60; }
+        .gauges-container { display: flex; justify-content: space-around; align-items: center; }
+        .gauge { width: 160px; height: 120px; }
+        canvas { max-height: 350px; }
+    </style>
+</head>
+<body>
+    <h1>Панель управления климатом <span style="color:#e74c3c;">(Автономное Демо)</span></h1>
+    
+    <div class="dashboard">
+        <div class="column">
+            <div class="card">
+                <div class="demo-badge">СИМУЛЯЦИЯ JS</div>
+                <div class="label">Текущие показатели</div>
+                <div class="gauges-container">
+                    <div id="tempGauge" class="gauge"></div>
+                    <div id="humGauge" class="gauge"></div>
+                </div>
+            </div>
+
+            <div class="card recommendation" id="recs">
+                ⏳ Анализирую данные...
+            </div>
+            
+            <div class="card">
+                <div class="label" style="margin-bottom: 10px;">Среднее за последние 30 сек.</div>
+                <table class="avg-table">
+                    <tr><th>Температура</th><th>Влажность</th></tr>
+                    <tr><td id="avgTemp">-- °C</td><td id="avgHum">-- %</td></tr>
+                </table>
+            </div>
+        </div>
+
+        <div class="card" style="flex: 2; min-width: 500px;">
+            <canvas id="myChart"></canvas>
+        </div>
+    </div>
+
+    <script>
+        // Инициализация спидометров
+        var tempGauge = new JustGage({ id: "tempGauge", value: 0, min: -10, max: 50, title: "Температура", label: "°C", pointer: true, pointerOptions: { toplength: -15, bottomlength: 10, bottomwidth: 12, color: '#8e44ad' }, customSectors: [{ color: "#3498db", lo: -10, hi: 15 }, { color: "#2ecc71", lo: 15, hi: 28 }, { color: "#e74c3c", lo: 28, hi: 50 }], counter: true });
+        var humGauge = new JustGage({ id: "humGauge", value: 0, min: 0, max: 100, title: "Влажность", label: "%", pointer: true, pointerOptions: { toplength: -15, bottomlength: 10, bottomwidth: 12, color: '#8e44ad' }, customSectors: [{ color: "#e67e22", lo: 0, hi: 30 }, { color: "#2ecc71", lo: 30, hi: 60 }, { color: "#3498db", lo: 60, hi: 100 }], counter: true });
+
+        // Инициализация графика
+        const ctx = document.getElementById('myChart').getContext('2d');
+        const myChart = new Chart(ctx, {
+            type: 'line',
+            data: { labels: [], datasets: [ { label: 'Температура (°C)', borderColor: '#e74c3c', backgroundColor: 'rgba(231, 76, 60, 0.2)', data: [], tension: 0.4 }, { label: 'Влажность (%)', borderColor: '#3498db', backgroundColor: 'rgba(52, 152, 219, 0.2)', data: [], tension: 0.4 } ] },
+            options: { responsive: true, maintainAspectRatio: false }
+        });
+
+        // Стартовые данные для симуляции
+        let currentTemp = 24.0;
+        let currentHum = 45.0;
+        let history30s = [];
+
+        function generateFakeData() {
+            // Математика для "прыгающих" графиков (аналог Python random.uniform)
+            currentTemp += (Math.random() * 3 - 1.5);
+            currentHum += (Math.random() * 6 - 3.0);
+            
+            // Ограничения, чтобы цифры не стали слишком безумными
+            currentTemp = Math.max(5.0, Math.min(35.0, currentTemp));
+            currentHum = Math.max(15.0, Math.min(85.0, currentHum));
+
+            return {
+                temp: currentTemp.toFixed(1),
+                hum: currentHum.toFixed(1)
+            };
+        }
+
+        function updateData() {
+            let data = generateFakeData(); // Теперь берем данные не с сервера, а из функции выше
+            
+            let t = parseFloat(data.temp);
+            let h = parseFloat(data.hum);
+            let now = Date.now();
+            
+            // 1. Обновляем спидометры
+            tempGauge.refresh(t);
+            humGauge.refresh(h);
+
+            // 2. Логика рекомендаций
+            let advices = [];
+            if (t >= 0 && t <= 10) advices.push("❄️ Холодно! Включите батарею или обогреватель.");
+            else if (t > 28) advices.push("🔥 Жарко! Рекомендуется включить кондиционер.");
+            
+            if (h > 60) advices.push("💧 Слишком влажно! Откройте окно для проветривания.");
+            else if (h < 30) advices.push("🌵 Очень сухо! Включите увлажнитель воздуха.");
+
+            if (advices.length === 0) advices.push("✅ Климат идеальный, ничего делать не нужно!");
+            document.getElementById('recs').innerHTML = advices.join("<br><br>");
+
+            // 3. Средние значения
+            history30s.push({ time: now, temp: t, hum: h });
+            history30s = history30s.filter(item => (now - item.time) <= 30000);
+
+            let sumT = 0, sumH = 0;
+            history30s.forEach(item => { sumT += item.temp; sumH += item.hum; });
+            
+            document.getElementById('avgTemp').innerText = (sumT / history30s.length).toFixed(1) + " °C";
+            document.getElementById('avgHum').innerText = (sumH / history30s.length).toFixed(1) + " %";
+
+            // 4. Линейный график
+            let timeObj = new Date();
+            let timeString = timeObj.getHours() + ':' + String(timeObj.getMinutes()).padStart(2, '0') + ':' + String(timeObj.getSeconds()).padStart(2, '0');
+            
+            myChart.data.labels.push(timeString);
+            myChart.data.datasets[0].data.push(t);
+            myChart.data.datasets[1].data.push(h);
+
+            if (myChart.data.labels.length > 20) {
+                myChart.data.labels.shift();
+                myChart.data.datasets[0].data.shift();
+                myChart.data.datasets[1].data.shift();
+            }
+            myChart.update();
+        }
+        
+        // Запускаем симуляцию каждые 2 секунды
+        setInterval(updateData, 2000);
+        
+        // Делаем первый запуск сразу, чтобы не ждать 2 секунды
+        updateData();
+    </script>
+</body>
+</html>
